@@ -1,9 +1,11 @@
 //! FileHeader and DocInfo stream parsing for HWP 5.x files.
 
+use craft_wordmodel::props::BorderStyle;
 use craft_wordmodel::{Align, Rgb};
 use std::sync::Arc;
 
 use super::record::{RecordReader, i32_at, tags, u16_at, u32_at, utf16_units};
+use crate::hwp_doc::{BorderFill, border_line, cell_borders, hanging};
 use crate::model::{Fmt, Spacing, kept_font};
 
 pub const HWP5_SIGNATURE: &[u8] = b"HWP Document File";
@@ -55,6 +57,8 @@ pub struct DocInfo {
     pub fonts: Vec<Option<Arc<str>>>,
     pub char_shapes: Vec<Fmt>,
     pub para_shapes: Vec<ParaShape>,
+    /// Border fills in order; cells refer to them from 1.
+    pub border_fills: Vec<BorderFill>,
     /// Binary items in order (pictures refer to them from 1); `None` for a linked file.
     pub bin_items: Vec<Option<BinItem>>,
 }
@@ -77,6 +81,7 @@ impl DocInfo {
                     }
                 }
                 // Shapes keep their place even when unreadable: the body refers to them by index.
+                tags::BORDER_FILL => info.border_fills.push(border_fill(d)),
                 tags::CHAR_SHAPE => info.char_shapes.push(char_shape(d, &info.fonts)),
                 tags::PARA_SHAPE => info.para_shapes.push(para_shape(d)),
                 _ => {}
@@ -161,5 +166,34 @@ fn para_shape(d: &[u8]) -> ParaShape {
     };
     let pt = |at: usize| i32_at(d, at).filter(|v| *v != 0).map(|v| v as f32 / 200.0);
     let spacing = Spacing { left: pt(4), right: pt(8), first: pt(12), before: pt(16), after: pt(20), ..Default::default() };
-    ParaShape { align, spacing }
+    ParaShape { align, spacing: hanging(spacing) }
+}
+
+/// The widths Hangul offers for a line, millimetres, by the number a border stores.
+const LINE_WIDTHS_MM: [f32; 16] = [0.1, 0.12, 0.15, 0.2, 0.25, 0.3, 0.4, 0.5, 0.6, 0.7, 1.0, 1.5, 2.0, 3.0, 4.0, 5.0];
+
+/// BORDER_FILL: attributes (u16), then the left, right, top and bottom lines and the diagonal,
+/// each a kind (0 none, 1 solid, 2 and 6 dashes, 3 and 7 dots, 4 and 5 dashes with dots, 8 to 10
+/// double, 11 triple, 12 and 13 waves), a width number and a COLORREF; then the fill: its kind
+/// (u32, bit 0 a colour) and, for a colour, the background COLORREF (high byte set: none).
+fn border_fill(d: &[u8]) -> BorderFill {
+    let line = |side: usize| {
+        let at = 2 + side * 6;
+        let style = match *d.get(at)? {
+            0 => BorderStyle::None,
+            2 | 6 => BorderStyle::Dashed,
+            3 | 7 => BorderStyle::Dotted,
+            4 | 5 => BorderStyle::DotDash,
+            8..=10 => BorderStyle::Double,
+            11 => BorderStyle::Triple,
+            12 | 13 => BorderStyle::Wave,
+            _ => BorderStyle::Single,
+        };
+        let width = LINE_WIDTHS_MM.get(usize::from(*d.get(at + 1)?)).copied().unwrap_or(0.12);
+        let c = d.get(at + 2..at + 5)?;
+        Some(border_line(style, width, Some(Rgb(c[0], c[1], c[2]))))
+    };
+    let borders = (|| Some(cell_borders([line(0)?, line(1)?, line(2)?, line(3)?])))();
+    let shading = u32_at(d, 32).filter(|kind| kind & 1 != 0).and_then(|_| d.get(36..40)).filter(|c| c[3] == 0).map(|c| Rgb(c[0], c[1], c[2]));
+    BorderFill { shading, borders }
 }

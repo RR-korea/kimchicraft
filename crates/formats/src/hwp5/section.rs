@@ -8,7 +8,7 @@ use craft_wordmodel::SectionProps;
 
 use super::header::DocInfo;
 use super::record::{Node, i32_at, tags, tree, u16_at, u32_at, utf16_units};
-use crate::hwp_doc::{MAX_TABLE_COLS, MAX_TABLE_ROWS, Section, push_table, table_from_grid};
+use crate::hwp_doc::{MAX_TABLE_COLS, MAX_TABLE_ROWS, Section, cell_margins, push_table, table_from_grid};
 use crate::model::{Cell, FBlock, FTable, Fmt, Inline, MAX_DEPTH, Para, clean_text, make_img};
 
 /// A control's id: four ASCII characters, stored as a little-endian `u32` of their big-endian value.
@@ -211,16 +211,26 @@ impl<'a> SectionParser<'a> {
     /// 2 top, 3 bottom — and its paragraphs), then TABLE (attributes, rows u16 at 4, columns u16
     /// at 6), then per cell a LIST_HEADER followed by the cell's paragraphs. A cell's LIST_HEADER
     /// holds the paragraph count, the list attributes, then column, row, column span, row span
-    /// (u16 at 8..16) and width (HWPUNIT at 16).
+    /// (u16 at 8..16) and width (HWPUNIT at 16), its padding (left, right, top, bottom, u16 at
+    /// 24..32) and its border fill (u16 at 32, from 1). The padding is the cell's own when bit 16
+    /// of the list attributes (u32 at 4) is set; otherwise the table's (u16 at 10..18 of TABLE).
     fn table(&mut self, ctrl: &Node, depth: usize) -> (Option<FTable>, Vec<FBlock>, bool) {
         let mut caption = Vec::new();
         let mut below = false;
         let mut in_cells = false;
         let mut cells: Vec<(usize, usize, Cell)> = Vec::new();
         let mut current: Option<(usize, usize, Cell)> = None;
+        let margins_at = |d: &[u8], at: usize| {
+            let v = |k: usize| u16_at(d, at + k * 2).map(i64::from);
+            cell_margins([v(0)?, v(1)?, v(2)?, v(3)?])
+        };
+        let mut table_margins = None;
         for n in &ctrl.children {
             match n.rec.tag {
-                tags::TABLE => in_cells = true,
+                tags::TABLE => {
+                    in_cells = true;
+                    table_margins = margins_at(n.rec.data, 10);
+                }
                 tags::LIST_HEADER if !in_cells => below = u32_at(n.rec.data, 8).is_some_and(|side| side & 1 == 1),
                 tags::PARA_HEADER if !in_cells => self.para(n, &mut caption, depth),
                 tags::LIST_HEADER => {
@@ -233,8 +243,12 @@ impl<'a> SectionParser<'a> {
                     }
                     let colspan = u16_at(d, 12).map_or(1, |s| u32::from(s).clamp(1, MAX_TABLE_COLS as u32));
                     let rowspan = u16_at(d, 14).map_or(1, |s| u32::from(s).clamp(1, MAX_TABLE_ROWS as u32));
-                    let width = u32_at(d, 16).filter(|w| *w > 0 && colspan == 1).map(|w| w as f32 / 100.0);
-                    current = Some((row, col, Cell { colspan, rowspan, width, ..Default::default() }));
+                    let width = u32_at(d, 16).filter(|w| *w > 0).map(|w| w as f32 / 100.0);
+                    let own_margins = u32_at(d, 4).is_some_and(|attr| attr & (1 << 16) != 0);
+                    let margins = if own_margins { margins_at(d, 24) } else { None }.or(table_margins);
+                    let fill = u16_at(d, 32).and_then(|id| self.info.border_fills.get(usize::from(id).checked_sub(1)?)).copied().unwrap_or_default();
+                    let cell = Cell { colspan, rowspan, width, margins, shading: fill.shading, borders: fill.borders, ..Default::default() };
+                    current = Some((row, col, cell));
                 }
                 tags::PARA_HEADER => {
                     if let Some((_, _, cell)) = current.as_mut() {

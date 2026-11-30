@@ -5,6 +5,7 @@ pub mod tags {
     pub const ID_MAPPINGS: u16 = 0x11;
     pub const BIN_DATA: u16 = 0x12;
     pub const FACE_NAME: u16 = 0x13;
+    pub const BORDER_FILL: u16 = 0x14;
     pub const CHAR_SHAPE: u16 = 0x15;
     pub const BULLET: u16 = 0x18;
     pub const PARA_SHAPE: u16 = 0x19;

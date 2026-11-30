@@ -115,10 +115,12 @@ fn header_reads_child_elements_hangul_fonts_and_true_margins() {
     let centred = &h.para_props[&1];
     assert_eq!(centred.align, Some(Align::Center));
     assert!(centred.keep_next);
-    assert_eq!(centred.spacing.left, Some(10.0), "the hp:case value, not the doubled hp:default one");
+    // The hp:case values (10 pt left, a 13.1 pt hanging indent), not the doubled hp:default ones;
+    // the lines after the first hang from the margin moved in by the indent.
     assert_eq!(centred.spacing.first, Some(-13.1));
+    assert!(centred.spacing.left.is_some_and(|left| (left - 23.1).abs() < 0.01), "{:?}", centred.spacing.left);
     assert_eq!(centred.spacing.after, Some(5.0));
-    assert_eq!(h.border_fills.get(&4), Some(&Rgb(255, 255, 0)));
+    assert_eq!(h.border_fills.get(&4).and_then(|fill| fill.shading), Some(Rgb(255, 255, 0)));
 }
 
 #[test]
@@ -217,7 +219,10 @@ fn export_then_import_keeps_formatting() {
     let bold = first.inlines.iter().find_map(|i| if let Inline::Text(_, f) = i { f.bold.then_some(f) } else { None }).expect("bold run");
     assert_eq!((bold.size, bold.color, bold.underline), (Some(16.0), Some(Rgb(255, 0, 0)), true));
     let centred = paras(&s.blocks)[1];
-    assert_eq!((centred.align, centred.spacing.left, centred.page_break), (Some(Align::Center), Some(10.0), true));
+    assert_eq!((centred.align, centred.page_break), (Some(Align::Center), true));
+    // The hanging paragraph's margin is where the first reading put it: exporting takes the indent
+    // back out, so it doesn't grow with every save.
+    assert!(centred.spacing.left.is_some_and(|left| (left - 23.1).abs() < 0.01), "{:?}", centred.spacing.left);
     let page = s.page.as_ref().expect("page");
     assert_eq!((page.page_w, page.page_h), (841.88, 595.28));
     let FBlock::Table(t) = &s.blocks[2] else { panic!("table") };

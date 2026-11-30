@@ -214,7 +214,7 @@ impl Writer {
         let v = |x: Option<f32>| x.filter(|v| v.is_finite()).map_or(0, |v| pt_to_hwpu(v).clamp(-1_440_000, 1_440_000));
         let key = ParaKey {
             align: align_name(p.align),
-            left: v(p.spacing.left),
+            left: v(crate::hwp_doc::hanging_out(p.spacing.left, p.spacing.first)),
             right: v(p.spacing.right),
             indent: v(p.spacing.first),
             before: v(p.spacing.before),

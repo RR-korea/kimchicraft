@@ -8,7 +8,7 @@ use super::header::HeaderData;
 use super::package::Package;
 use super::styles::hwpu_to_pt;
 use super::xml::{self, Elem, Node};
-use crate::hwp_doc::{Section, push_table, table_from_grid};
+use crate::hwp_doc::{Section, cell_margins, push_table, table_from_grid};
 use crate::model::{Cell, FBlock, FTable, Fmt, Inline, MAX_DEPTH, Para, char_props, clean_text, make_img};
 
 pub struct SectionParser<'a, 'p> {
@@ -148,16 +148,19 @@ impl<'a, 'p> SectionParser<'a, 'p> {
     fn table(&mut self, tbl: &Elem, depth: usize) -> Option<FTable> {
         // (row of the hp:tr, address, cell)
         let mut cells: Vec<(usize, Option<(usize, usize)>, Cell)> = Vec::new();
+        // A cell without padding of its own (`hasMargin`) takes the table's (`hp:inMargin`).
+        let margins = |e: Option<&Elem>| e.and_then(|m| cell_margins([m.int("left")?, m.int("right")?, m.int("top")?, m.int("bottom")?]));
+        let table_margins = margins(tbl.child("inMargin"));
         for (r, tr) in tbl.elems().filter(|e| e.name == "tr").enumerate() {
             for tc in tr.elems().filter(|e| e.name == "tc") {
                 let span = tc.child("cellSpan");
                 let colspan = span.and_then(|s| s.int("colSpan")).map_or(1, |v| v.clamp(1, 63) as u32);
                 let rowspan = span.and_then(|s| s.int("rowSpan")).map_or(1, |v| v.clamp(1, 4096) as u32);
                 let mut cell = Cell { colspan, rowspan, ..Default::default() };
-                if colspan == 1 {
-                    cell.width = tc.child("cellSz").and_then(|s| s.int("width")).filter(|w| (1..=1_440_000).contains(w)).map(hwpu_to_pt);
-                }
-                cell.shading = tc.int("borderFillIDRef").and_then(|id| self.header.border_fills.get(&(id as u32))).copied();
+                cell.width = tc.child("cellSz").and_then(|s| s.int("width")).filter(|w| (1..=1_440_000).contains(w)).map(hwpu_to_pt);
+                let fill = tc.int("borderFillIDRef").and_then(|id| self.header.border_fills.get(&(id as u32))).copied().unwrap_or_default();
+                (cell.shading, cell.borders) = (fill.shading, fill.borders);
+                cell.margins = if tc.flag("hasMargin") { margins(tc.child("cellMargin")) } else { None }.or(table_margins);
                 if let Some(list) = tc.child("subList") {
                     cell.valign = match list.attr("vertAlign") {
                         Some("CENTER") => Some(VAlign::Center),

@@ -4,10 +4,12 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
+use craft_wordmodel::props::{Border, BorderStyle, Borders};
 use craft_wordmodel::{Align, Rgb};
 
 use super::styles::{hwpu_to_pt, parse_align, parse_color};
 use super::xml::{self, Elem};
+use crate::hwp_doc::{BorderFill, border_line, cell_borders, hanging};
 use crate::model::{Fmt, Spacing, kept_font};
 
 /// Paragraph properties from `<hh:paraPr>`.
@@ -24,8 +26,8 @@ pub struct ParaStyleDef {
 pub struct HeaderData {
     pub char_props: HashMap<u32, Fmt>,
     pub para_props: HashMap<u32, ParaStyleDef>,
-    /// Border fills with a solid background: id → colour.
-    pub border_fills: HashMap<u32, Rgb>,
+    /// Border fills: id → background and lines.
+    pub border_fills: HashMap<u32, BorderFill>,
     /// Styles: id → (paraPr id, charPr id).
     pub styles: HashMap<u32, (Option<u32>, Option<u32>)>,
 }
@@ -70,9 +72,9 @@ impl HeaderData {
         list.clear();
         root.find_all("borderFill", &mut list);
         for e in &list {
-            let color = e.find("winBrush").and_then(|b| b.attr("faceColor")).and_then(parse_color);
-            if let (Some(i), Some(c)) = (id(e, "id"), color) {
-                data.border_fills.insert(i, c);
+            if let Some(i) = id(e, "id") {
+                let shading = e.find("winBrush").and_then(|b| b.attr("faceColor")).and_then(parse_color);
+                data.border_fills.insert(i, BorderFill { shading, borders: borders(e) });
             }
         }
 
@@ -108,6 +110,28 @@ fn char_pr(e: &Elem, fonts: &HashMap<u32, Arc<str>>) -> Fmt {
     fmt
 }
 
+/// The four lines of a `<hh:borderFill>`: `leftBorder`, `rightBorder`, `topBorder` and
+/// `bottomBorder`, each with a `type` (`NONE`, `SOLID`, `DASH`, …), a `width` in millimetres
+/// (`0.12 mm`) and a `color`. `None` when one of them is missing.
+fn borders(e: &Elem) -> Option<Borders> {
+    let line = |name: &str| -> Option<Border> {
+        let b = e.child(name)?;
+        let style = match b.attr("type")?.to_ascii_uppercase().as_str() {
+            "NONE" => BorderStyle::None,
+            "DASH" | "LONG_DASH" => BorderStyle::Dashed,
+            "DOT" | "CIRCLE" => BorderStyle::Dotted,
+            "DASH_DOT" | "DASH_DOT_DOT" => BorderStyle::DotDash,
+            "DOUBLE_SLIM" | "SLIM_THICK" | "THICK_SLIM" => BorderStyle::Double,
+            "SLIM_THICK_SLIM" => BorderStyle::Triple,
+            "WAVE" | "DOUBLE_WAVE" => BorderStyle::Wave,
+            _ => BorderStyle::Single,
+        };
+        let width = b.attr("width").and_then(|w| w.trim().trim_end_matches("mm").trim().parse::<f32>().ok()).unwrap_or(0.12);
+        Some(border_line(style, width, b.attr("color").and_then(parse_color)))
+    };
+    Some(cell_borders([line("leftBorder")?, line("rightBorder")?, line("topBorder")?, line("bottomBorder")?]))
+}
+
 /// `<hh:paraPr>` with `align`, `breakSetting` and `margin` children. The margin sits in an
 /// `hp:switch`: its `hp:case` (the HwpUnitChar namespace) holds the true values, its `hp:default`
 /// the same doubled for older readers.
@@ -134,14 +158,14 @@ fn para_pr(e: &Elem) -> ParaStyleDef {
             };
             v.filter(|v| *v != 0 && v.abs() <= 1_440_000).map(|v| hwpu_to_pt(v) * scale)
         };
-        def.spacing = Spacing {
+        def.spacing = hanging(Spacing {
             left: value("left"),
             right: value("right"),
             first: value("intent").or_else(|| value("indent")),
             before: value("prev"),
             after: value("next"),
             ..Default::default()
-        };
+        });
     }
     def
 }

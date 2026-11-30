@@ -386,3 +386,58 @@ fn import_refuses_what_it_cannot_read() {
     file.truncate(n / 2);
     assert!(super::import(&file).is_err());
 }
+
+/// A table whose first cell has no line at its left, a yellow background and padding of its own;
+/// the second takes the table's padding and has no border fill.
+#[test]
+fn cells_keep_their_lines_background_and_padding() {
+    let mut fill = vec![0u8; 40];
+    for side in 1..4 {
+        fill[2 + side * 6] = 1;
+    }
+    fill[32] = 1;
+    fill[36..40].copy_from_slice(&[0xFF, 0xFF, 0, 0]);
+    let mut info_stream = doc_info();
+    info_stream.extend(rec(tags::BORDER_FILL, 0, &fill));
+    let info = DocInfo::parse(&info_stream);
+
+    let mut s = para_header(0, 0, 0);
+    let mut t = ext(11);
+    t.push(13);
+    s.extend(para_text(1, &t));
+    s.extend(ctrl(b"tbl ", 1));
+    let mut table = vec![0u8; 18];
+    table[4] = 1;
+    table[6] = 2;
+    for (k, v) in [500u16, 500, 100, 100].iter().enumerate() {
+        table[10 + k * 2..12 + k * 2].copy_from_slice(&v.to_le_bytes());
+    }
+    s.extend(rec(tags::TABLE, 2, &table));
+    for col in 0..2u16 {
+        let mut header = cell_header(2, col, 0, 1, 7200);
+        let data = header.len() - 34;
+        if col == 0 {
+            header[data + 6] = 1;
+            for (k, v) in [140u16, 140, 60, 60].iter().enumerate() {
+                header[data + 24 + k * 2..data + 26 + k * 2].copy_from_slice(&v.to_le_bytes());
+            }
+            header[data + 32] = 1;
+        }
+        s.extend(header);
+        s.extend(para_header(2, 0, 0));
+        let mut t = text("칸");
+        t.push(13);
+        s.extend(para_text(3, &t));
+    }
+    let images = HashMap::new();
+    let section = SectionParser::new(&info, &images).parse(&s);
+    let table = section.blocks.iter().find_map(|b| if let FBlock::Table(t) = b { Some(t) } else { None }).expect("the table");
+    let (own, plain) = (&table.rows[0][0], &table.rows[0][1]);
+    let lines = own.borders.expect("the cell's lines");
+    assert_eq!(lines.left.map(|l| l.style), Some(craft_wordmodel::props::BorderStyle::None), "no line at the left");
+    assert_ne!(lines.right.map(|l| l.style), Some(craft_wordmodel::props::BorderStyle::None));
+    assert_eq!(own.shading, Some(Rgb(0xFF, 0xFF, 0)));
+    let (own_pad, table_pad) = (own.margins.expect("its padding"), plain.margins.expect("the table's padding"));
+    assert!(own_pad[1] < table_pad[1] && own_pad[0] < table_pad[0], "{own_pad:?} {table_pad:?}");
+    assert!(plain.borders.is_none() && plain.shading.is_none());
+}
