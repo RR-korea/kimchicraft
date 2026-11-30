@@ -45,7 +45,7 @@ pub(crate) mod arrange;
 
 /// The window title for a document called `name`.
 pub(crate) fn title(name: &str, dirty: bool) -> String {
-    format!("{name}{} - WordCraft", if dirty { " •" } else { "" })
+    format!("{name}{} - KimchiCraft", if dirty { " •" } else { "" })
 }
 
 /// The id of the container that shows window `id`; the window host names its viewport by it.
