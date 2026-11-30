@@ -20,6 +20,22 @@ pub(crate) fn import_on(
     wordcraft_docx::from_shared_model(doc).map_err(|e| e.to_string())
 }
 
+/// Hangul's character width (장평, percent of the face's width) and letter spacing (자간, percent
+/// of the size) of text formatted `fmt`, as the model's scale and spacing. Forms narrow their text
+/// with them to fit a cell, so without them lines break where the file's don't. Values outside
+/// what Hangul offers (50 to 200, and -50 to 50) are left out.
+pub(crate) fn char_width(fmt: &mut model::Fmt, ratio: Option<i64>, spacing: Option<i64>) {
+    let ratio = ratio.filter(|r| (50..=200).contains(r) && *r != 100);
+    let spacing = spacing.filter(|s| (-50..=50).contains(s) && *s != 0);
+    if ratio.is_none() && spacing.is_none() {
+        return;
+    }
+    let size = fmt.size.unwrap_or(10.0);
+    let extra = fmt.extra.get_or_insert_with(Default::default);
+    extra.scale = ratio.map(|r| r as f32);
+    extra.spacing = spacing.map(|s| size * s as f32 / 100.0);
+}
+
 /// Add `table` to `out`. Hangul anchors each table in a paragraph of its own; the document model
 /// joins tables that touch into one, so a table right after another gets an empty paragraph
 /// between them.

@@ -30,3 +30,7 @@ hwp	Customize	사용자 설정
 	Fill Cells	표 자동 채우기
 	AutoText	상용구
 	KimchiCraft does not update itself. New versions are at github.com/RR-korea/kimchicraft.	KimchiCraft는 자동으로 업데이트하지 않습니다. 새 버전은 github.com/RR-korea/kimchicraft 에서 받으세요.
+	About KimchiCraft	KimchiCraft 정보
+	WordCraft with HWP and HWPX support.\nA fork of WordCraft, the free, open-source word processor from the ArtCraft team.	HWP와 HWPX를 지원하는 WordCraft입니다.\nArtCraft 팀의 무료 오픈 소스 워드 프로세서 WordCraft에서 갈라져 나왔습니다.
+	Source code: github.com/RR-korea/kimchicraft	소스 코드: github.com/RR-korea/kimchicraft
+	WordCraft source code: github.com/storytold/wordcraft	WordCraft 소스 코드: github.com/storytold/wordcraft

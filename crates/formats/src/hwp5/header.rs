@@ -126,6 +126,8 @@ fn char_shape(d: &[u8], fonts: &[Option<Arc<str>>]) -> Fmt {
     if let Some(size) = i32_at(d, 42).filter(|s| (100..=409_600).contains(s)) {
         fmt.size = Some(size as f32 / 100.0);
     }
+    // The Hangul ratio and spacing: the first of seven bytes each, after the font ids.
+    crate::hwp_doc::char_width(&mut fmt, d.get(14).map(|r| i64::from(*r)), d.get(21).map(|s| i64::from(*s as i8)));
     if let Some(attr) = u32_at(d, 46) {
         fmt.italic = attr & 0x01 != 0;
         fmt.bold = attr & 0x02 != 0;

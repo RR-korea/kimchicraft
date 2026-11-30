@@ -88,7 +88,7 @@ impl HeaderData {
 }
 
 /// `<hh:charPr height textColor shadeColor>` with `fontRef`, `bold`, `italic`, `underline`,
-/// `strikeout`, `supscript` and `subscript` children.
+/// `strikeout`, `supscript`, `subscript`, `ratio` and `spacing` children.
 fn char_pr(e: &Elem, fonts: &HashMap<u32, Arc<str>>) -> Fmt {
     let mut fmt = Fmt::default();
     if let Some(h) = e.int("height").filter(|h| (100..=409_600).contains(h)) {
@@ -103,6 +103,8 @@ fn char_pr(e: &Elem, fonts: &HashMap<u32, Arc<str>>) -> Fmt {
     fmt.strike = e.child("strikeout").and_then(|s| s.attr("shape")).is_some_and(|s| !s.eq_ignore_ascii_case("NONE"));
     fmt.sup = e.child("supscript").is_some();
     fmt.sub = e.child("subscript").is_some();
+    let hangul = |name: &str| e.child(name).and_then(|c| c.int("hangul"));
+    crate::hwp_doc::char_width(&mut fmt, hangul("ratio"), hangul("spacing"));
     fmt
 }
 

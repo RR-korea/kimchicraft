@@ -469,17 +469,17 @@ impl WordApp {
     /// The drawn window's title: its document's name as View › Window › Switch Windows gives it.
     pub(crate) fn window_title(&self) -> String {
         if !self.has_document() {
-            return "WordCraft".to_string();
+            return "KimchiCraft".to_string();
         }
         let name = self.window_menu().title(self.windows.shown).map(str::to_string).unwrap_or_else(|| self.title_stem());
         title(&name, self.session.dirty)
     }
 
-    /// The title of window `id` as `menu` gives it; `WordCraft` for a window with no document.
+    /// The title of window `id` as `menu` gives it; `KimchiCraft` for a window with no document.
     fn title_in(menu: &WindowMenu, id: WindowId) -> String {
         match menu.get(id).filter(|e| !e.title.is_empty()) {
             Some(e) => title(&e.title, e.dirty),
-            None => "WordCraft".to_string(),
+            None => "KimchiCraft".to_string(),
         }
     }
 

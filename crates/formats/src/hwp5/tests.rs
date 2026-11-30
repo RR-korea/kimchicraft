@@ -91,6 +91,14 @@ fn char_shape(font: u16, size: i32, attr: u32, rgb: [u8; 3]) -> Vec<u8> {
     rec(tags::CHAR_SHAPE, 0, &d)
 }
 
+/// A CHAR_SHAPE record with the Hangul ratio (장평, percent) and spacing (자간, percent) set.
+fn narrowed(mut record: Vec<u8>, ratio: u8, spacing: i8) -> Vec<u8> {
+    let data = record.len() - 74;
+    record[data + 14] = ratio;
+    record[data + 21] = spacing.to_le_bytes()[0];
+    record
+}
+
 /// PARA_SHAPE with alignment `align` and doubled margins as HWP stores them.
 fn para_shape(align: u32, left: i32, before: i32) -> Vec<u8> {
     let mut d = vec![0u8; 54];
@@ -117,7 +125,7 @@ fn doc_info() -> Vec<u8> {
     s.extend(face_name("돋움"));
     s.extend(face_name("Latin Face"));
     s.extend(char_shape(0, 1000, 0, [0, 0, 0]));
-    s.extend(char_shape(1, 1600, 0x02, [0xFF, 0, 0]));
+    s.extend(narrowed(char_shape(1, 1600, 0x02, [0xFF, 0, 0]), 90, -5));
     s.extend(rec(tags::BULLET, 0, &[0; 10]));
     s.extend(para_shape(0, 0, 0));
     s.extend(para_shape(3, 2000, 1000));
@@ -260,6 +268,10 @@ fn doc_info_reads_fonts_char_and_para_shapes_at_their_offsets() {
     assert_eq!(bold.size, Some(16.0));
     assert!(bold.bold && !bold.italic);
     assert_eq!(bold.color, Some(Rgb(0xFF, 0, 0)));
+    // Its ratio and spacing narrow it; a shape that sets neither stays as wide as its face.
+    let width = bold.extra.as_deref().expect("the narrowed shape keeps its width");
+    assert!(width.scale.is_some_and(|s| s < 100.0) && width.spacing.is_some_and(|s| s < 0.0), "{width:?}");
+    assert!(info.char_shapes[0].extra.is_none());
     assert_eq!(bold.font.as_deref(), Some("돋움"));
     assert_eq!(info.char_shapes[0].color, None);
     // The BULLET record before them is not a paragraph shape.
